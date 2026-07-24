@@ -1,0 +1,13 @@
+{
+  "name": "wonder-world-platformer-test4",
+  "version": "0.1.0",
+  "description": "Wonder World platformer test — Mario in the test world, mouse-orbit camera with wall collision. No physics yet.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "serve": "node server.js"
+  },
+  "dependencies": {
+    "three": "^0.160.1"
+  }
+}
