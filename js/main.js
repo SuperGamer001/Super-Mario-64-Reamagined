@@ -1,15 +1,24 @@
 // =============================================================================
 //  main.js — boot: renderer, scene, lights, load Mario + the test world,
-//  then run the render loop. No physics yet — this is camera + asset wiring.
+//  then run the fixed-order game loop.
+//
+//  Loop order matters: input -> player simulation -> visual rig -> animation
+//  -> camera. The camera reads the player's *final* position each frame, so it
+//  never lags a frame behind him.
 // =============================================================================
 import * as THREE from 'three';
 import { loadWorld } from './world.js';
-import { loadMario, placeOnGround } from './mario.js';
+import { loadMario } from './mario.js';
 import { Input } from './input.js';
 import { CameraRig } from './camera.js';
+import { Player } from './player.js';
+import { Animator } from './animation.js';
 
 const app = document.getElementById('app');
 const loading = document.getElementById('loading');
+const overlay = document.getElementById('overlay');
+const hudState = document.getElementById('hud-state');
+const hudSub = document.getElementById('hud-sub');
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -53,31 +62,44 @@ async function boot() {
   sun.shadow.camera.updateProjectionMatrix();
   scene.fog = new THREE.Fog(0x87b7e8, radius * 1.5, radius * 4);
 
-  // spawn Mario under the top-center of the world, dropped to the floor
-  const center = world.bounds.getCenter(new THREE.Vector3());
-  const fromY = world.bounds.max.y + 5;
-  placeOnGround(mario, world.meshes, center.x, center.z, fromY);
-
   const input = new Input(renderer.domElement);
-  const rig = new CameraRig(camera, world.meshes);
-  rig.focusOn(mario);
+  const player = new Player(world.collision);
+  const animator = new Animator(mario);
+  const rig = new CameraRig(camera, world.collision, mario.height);
+
+  // spawn him on the floor under the middle of the level
+  const center = world.bounds.getCenter(new THREE.Vector3());
+  player.spawn(center.x, center.z, world.bounds.max.y + 5);
+  player.applyTo(mario, 1);
   rig.yaw = Math.PI * 0.25;
-  // snap camera to its resting spot immediately so it doesn't fly in from the origin
-  rig.update(0, { mouseDX: 0, mouseDY: 0, wheelDelta: 0 }, mario.root);
+  rig.update(0, { mouseDX: 0, mouseDY: 0, wheelDelta: 0 }, player.pos);
+
+  // --- pointer lock --------------------------------------------------------
+  overlay.addEventListener('click', () => input.requestLock());
+  document.addEventListener('pointerlockchange', () => {
+    overlay.classList.toggle('hidden', document.pointerLockElement === renderer.domElement);
+  });
 
   loading.classList.add('hidden');
-
-  // devtools inspection hook
-  window.__wonderWorld = { scene, camera, renderer, world, mario, rig, THREE };
+  window.__wonderWorld = { scene, camera, renderer, world, mario, player, rig, animator, THREE };
 
   let last = performance.now();
   function frame(now) {
     let dt = (now - last) / 1000; last = now;
-    dt = Math.min(dt, 1 / 30);
+    dt = Math.min(dt, 1 / 30);   // clamp hitches so physics stays stable
 
-    rig.update(dt, input, mario.root);
+    player.update(dt, input, rig.yaw);
+    player.applyTo(mario, dt);
+    animator.update(dt, player.state);
+    rig.update(dt, input, player.pos);
+
+    hudState.textContent = player.state;
+    hudSub.textContent =
+      `speed ${player.speed.toFixed(1)}   ` +
+      `grounded ${player.grounded ? 'yes' : 'no'}   ` +
+      `slope n.y ${player.groundNormal.y.toFixed(2)}`;
+
     input.endFrame();
-
     renderer.render(scene, camera);
     requestAnimationFrame(frame);
   }
