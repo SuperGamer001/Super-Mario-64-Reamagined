@@ -59,10 +59,15 @@ export const PHYSICS = {
   // actively climbing it. Gentler ground can be walked or stood on freely.
   //   0.85 ~= 32 degrees.
   //
-  // Deliberately tuned to agree with the movement numbers: the steepest slope
-  // his run force can climb is sin(a) = groundAccel / |gravity| = 20/38, i.e.
-  // normal.y ~= 0.85. So the point where the hill starts beating him is also
-  // the point where he starts being able to lose his footing on it.
+  // These three numbers interact. The steepest slope his run force can beat is
+  //     sin(a) = groundAccel / (|gravity| * slopeGravityScale)
+  // and the "climb, stall, lose footing, belly-slide back" mechanic only has
+  // room to happen on slopes BETWEEN that limit and standNormalY. At the
+  // current tuning that limit is 20/(38*0.7) = 0.752 -> normal.y ~= 0.66,
+  // which is already below standNormalY (0.71) — so anything he cannot climb
+  // is auto-sliding before momentum loss can ever come into play, and the
+  // stall mechanic effectively never fires. To get it back, either lower
+  // standNormalY below ~0.66 or raise slopeGravityScale toward 1.
   slipNormalY: 0.85,
 
   // Minimum *uphill* speed needed to keep his footing on a slippery slope.
@@ -121,16 +126,51 @@ export const CAMERA = {
 };
 
 export const ANIM = {
-  smooth: 12,            // how fast bones ease toward their target pose
+  smooth: 12,            // how fast bones ease toward their target POSE
   tiltSmooth: 14,        // how fast the whole body eases into/out of the slide
-  // Idle head-look loop: straight -> left -> straight -> right -> repeat.
+
+  // ---- idle ----------------------------------------------------------------
+  // Head-look loop: straight -> left -> straight -> right -> repeat.
   idleLookPeriod: 5.0,   // seconds for one full look cycle
   idleLookAngle: 0.6,    // radians the head turns to each side
   idleBreathRate: 1.6,   // breathing bob speed (rad/sec)
   idleBreathAmp: 0.035,  // breathing bob amount (radians)
+  idleBobRate: 2.3,      // knee-bend bob speed (rad/sec)
+  idleBobAmp: 0.30,      // knee-bend amount — the body dips, feet stay put
+  idleArmSway: 0.10,     // arms drift with the bob
 
-  // Belly slide: the whole body pitches forward onto the horizontal. PI/2 is
-  // dead flat; slightly under that keeps his chest raised off the floor.
+  // ---- run cycle -----------------------------------------------------------
+  // Phase advances with DISTANCE travelled, so the feet never skate no matter
+  // how his speed changes. Amplitudes scale with speed, giving the analog
+  // tiptoe -> full sprint range.
+  strideScale: 2.1,      // radians of stride per unit travelled
+  legSwing: 0.85,        // thigh swing at full sprint (radians)
+  shinSwing: 0.95,       // extra knee flick on the trailing leg
+  shinLag: 1.15,         // how far the shin trails the thigh (radians)
+  armSwing: 0.95,        // arm pump at full sprint — wide and high
+  torsoTwist: 0.22,      // waist counter-rotation against the arms
+  runBounce: 0.10,       // vertical hip bounce per stride
+
+  // ---- turning / skidding --------------------------------------------------
+  turnSmooth: 10,        // smoothing on the measured turn rate
+  turnLean: 0.055,       // body roll per rad/sec of turn (lean into the turn)
+  turnLeanMax: 0.45,     // cap on that roll (radians)
+  skidTurnRef: 9.0,      // turn rate (rad/sec) that counts as a full skid
+  skidDecay: 0.30,       // seconds for a skid to fade once the turn stops
+
+  // ---- stopping wobble -----------------------------------------------------
+  wobbleDecel: 45,       // deceleration (u/s^2) that triggers the wobble
+  wobbleSpeed: 3.0,      // ...only when he has dropped below this speed
+  wobbleDecay: 0.70,     // seconds for the wobble to die away
+  wobbleRate: 22,        // wobble oscillation speed (rad/sec)
+  wobbleAmp: 0.16,       // wobble amount (radians)
+
+  // ---- foot planting -------------------------------------------------------
+  footPlantLimit: 0.45,  // most the body may be shifted to keep feet down
+
+  // ---- belly slide ---------------------------------------------------------
+  // The whole body pitches forward onto the horizontal. PI/2 is dead flat;
+  // slightly under that keeps his chest raised off the floor.
   slidePitch: Math.PI * 0.46,
   slideLift: 0.30,       // raise him so his belly rests on the floor, not in it
 };

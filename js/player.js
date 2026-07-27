@@ -219,19 +219,21 @@ export class Player {
       if (standing) this.vel.set(0, 0, 0);
       else this.applySlopeGravity(dt);
 
-      // --- top speed on foot -------------------------------------------------
-      // Slope gravity alone would accelerate a downhill run without limit (it
-      // reached 30+ u/s). Bleed anything above runSpeed back down so a descent
-      // is faster than a climb without turning into a rocket.
-      const over = this.speed - PHYSICS.runSpeed;
-      if (over > 0) {
-        const scale = Math.max(0, this.speed - PHYSICS.overspeedFriction * dt) / this.speed;
-        const clamped = Math.max(PHYSICS.runSpeed, this.speed * scale) / this.speed;
-        this.vel.x *= clamped;
-        this.vel.z *= clamped;
-      }
-
       this.projectOntoFloor();
+
+      // --- top speed on foot -------------------------------------------------
+      // Slope gravity alone accelerates a downhill run without limit (it
+      // reached 30+ u/s). Bleed anything above runSpeed back down so a descent
+      // is still faster than a climb without turning into a rocket.
+      //
+      // Applied AFTER the floor projection, on the full velocity: once tangent
+      // to the ground, |vel| is his true speed along the surface. Capping the
+      // horizontal part beforehand instead leaves the slope to re-inflate it.
+      const ground = this.vel.length();
+      if (ground > PHYSICS.runSpeed) {
+        const target = Math.max(PHYSICS.runSpeed, ground - PHYSICS.overspeedFriction * dt);
+        this.vel.multiplyScalar(target / ground);
+      }
     } else {
       // --- airborne: same force model, weaker, and capped lower -------------
       if (this.wishMag > 0.001) {

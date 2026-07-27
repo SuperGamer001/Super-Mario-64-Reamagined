@@ -83,6 +83,11 @@ export class CollisionWorld {
     this.tris = [];
     this.cellSize = cellSize;
     this.grid = new Map();
+    // Triangles too large to bucket sanely (a single 4000-unit ground quad
+    // would span tens of millions of cells and blow past Map's size limit).
+    // They are kept aside and tested on every query instead.
+    this.oversized = [];
+    this.maxCellsPerTri = 512;
     this._stamp = 0;
     this._seen = null;
   }
@@ -117,11 +122,17 @@ export class CollisionWorld {
   build() {
     const cs = this.cellSize;
     this.grid.clear();
+    this.oversized.length = 0;
     for (let i = 0; i < this.tris.length; i++) {
       const t = this.tris[i];
       const x0 = Math.floor(t.min.x / cs), x1 = Math.floor(t.max.x / cs);
       const y0 = Math.floor(t.min.y / cs), y1 = Math.floor(t.max.y / cs);
       const z0 = Math.floor(t.min.z / cs), z1 = Math.floor(t.max.z / cs);
+
+      // One enormous triangle must not be allowed to fill the grid.
+      const cells = (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1);
+      if (cells > this.maxCellsPerTri) { this.oversized.push(i); continue; }
+
       for (let x = x0; x <= x1; x++) {
         for (let y = y0; y <= y1; y++) {
           for (let z = z0; z <= z1; z++) {
@@ -159,6 +170,13 @@ export class CollisionWorld {
           }
         }
       }
+    }
+    // Triangles too big to bucket are always candidates.
+    for (let k = 0; k < this.oversized.length; k++) {
+      const idx = this.oversized[k];
+      if (this._seen[idx] === stamp) continue;
+      this._seen[idx] = stamp;
+      out.push(this.tris[idx]);
     }
     return out;
   }

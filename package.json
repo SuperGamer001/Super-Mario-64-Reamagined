@@ -1,7 +1,7 @@
 {
-  "name": "wonder-world-platformer-test4",
+  "name": "super-mario-64-remastered",
   "version": "0.1.0",
-  "description": "Wonder World platformer test — Mario in the test world, mouse-orbit camera with wall collision. No physics yet.",
+  "description": "Super Mario 64 Remastered is a fan-made project that aims to recreate the classic Nintendo 64 game, Super Mario 64, with enhanced graphics and modern features. This project is not affiliated with or endorsed by Nintendo.",
   "type": "module",
   "scripts": {
     "start": "node server.js",

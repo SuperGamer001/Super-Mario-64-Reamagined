@@ -13,6 +13,7 @@ import { Input } from './input.js';
 import { CameraRig } from './camera.js';
 import { Player } from './player.js';
 import { Animator } from './animation.js';
+import { AudioEngine, FILTERS } from './audio.js';
 
 const app = document.getElementById('app');
 const loading = document.getElementById('loading');
@@ -74,14 +75,26 @@ async function boot() {
   rig.yaw = Math.PI * 0.25;
   rig.update(0, { mouseDX: 0, mouseDY: 0, wheelDelta: 0 }, player.pos);
 
+  // --- audio ---------------------------------------------------------------
+  const audio = new AudioEngine({ musicVolume: 0.55 });
+  audio.updateListener(camera);
+  // The 5MB track decodes in the background — booting the game must not wait
+  // on it, and the context stays suspended until the click below anyway.
+  audio.load('bobomb', '/assets/audio/music/Bob-omb Battlefield.mp3')
+    .then(() => audio.playMusic('bobomb', { filter: FILTERS.NONE }))
+    .catch((err) => console.warn('music failed to load:', err));
+
   // --- pointer lock --------------------------------------------------------
-  overlay.addEventListener('click', () => input.requestLock());
+  overlay.addEventListener('click', () => {
+    input.requestLock();
+    audio.resume();   // the click is the user gesture that unblocks playback
+  });
   document.addEventListener('pointerlockchange', () => {
     overlay.classList.toggle('hidden', document.pointerLockElement === renderer.domElement);
   });
 
   loading.classList.add('hidden');
-  window.__wonderWorld = { scene, camera, renderer, world, mario, player, rig, animator, THREE };
+  window.__wonderWorld = { scene, camera, renderer, world, mario, player, rig, animator, audio, THREE };
 
   let last = performance.now();
   function frame(now) {
@@ -90,8 +103,9 @@ async function boot() {
 
     player.update(dt, input, rig.yaw);
     player.applyTo(mario, dt);
-    animator.update(dt, player.state);
+    animator.update(dt, player);
     rig.update(dt, input, player.pos);
+    audio.updateListener(camera);   // 3D voices pan relative to the camera
 
     hudState.textContent = player.state;
     hudSub.textContent =

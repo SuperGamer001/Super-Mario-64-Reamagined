@@ -72,9 +72,22 @@ export function loadMario(scene, url = '/assets/models/characters/Mario64.glb') 
         rest[name] = bone.quaternion.clone();
       }
 
+      // Bind-pose foot height, so the animator can keep whichever foot is
+      // lowest pinned to the floor and let the BODY rise and fall instead.
+      object.updateMatrixWorld(true);
+      const probe = new THREE.Vector3();
+      let footRestY = Infinity;
+      for (const name of ['Right_Foot', 'Left_Foot']) {
+        if (!bones[name]) continue;
+        footRestY = Math.min(footRestY, bones[name].getWorldPosition(probe).y - object.position.y);
+      }
+      if (!Number.isFinite(footRestY)) footRestY = 0;
+
       resolve({
         object, tilt, model, bones, rest,
         height: MARIO.targetHeight,
+        modelBaseY: model.position.y,
+        footRestY,
       });
     }, undefined, reject);
   });

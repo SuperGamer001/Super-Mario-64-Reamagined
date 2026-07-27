@@ -25,6 +25,13 @@ const MIME = {
   '.svg':  'image/svg+xml',
   '.glb':  'model/gltf-binary',
   '.gltf': 'model/gltf+json',
+  '.mp3':  'audio/mpeg',
+  '.ogg':  'audio/ogg',
+  '.wav':  'audio/wav',
+  '.m4a':  'audio/mp4',
+  '.aac':  'audio/aac',
+  '.opus': 'audio/opus',
+  '.flac': 'audio/flac',
   '.wasm': 'application/wasm',
   '.ico':  'image/x-icon',
 };
