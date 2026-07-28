@@ -24,13 +24,18 @@
 //        Z : side bend
 //    Legs (Hip -> Knee -> Leg -> Foot); NOTE the names are offset by one
 //    joint: "Knee" is the THIGH bone and "Leg" is the SHIN.
-//        Z : swing fore (+) / aft (-)              <- sagittal
-//            The left leg's bind pose is mirrored, so the SAME sign on both
-//            gives an antiphase stride (one leg forward, one back).
-//        X : splay outward / lift
-//    Arms (Shoulder -> Arm -> Elbo -> Wrist)
-//        X : swing fore (+) / aft (-)   — same sign both sides
-//        Z : lower (+) / raise (-) on the right, mirrored on the left
+//        Z : sagittal. On the THIGH, + swings the right leg forward; the left
+//            leg is mirrored, so the SAME sign on both gives an antiphase
+//            stride. On the SHIN, knee FLEXION (heel toward the backside) is
+//            -Z on the right and +Z on the left — the opposite sign bends the
+//            knee forwards, which is what made his legs look broken.
+//        X : splay outward. Keep near zero or he runs like a cowboy.
+//    Feet
+//        Z : toe-in is +Z on the right foot, -Z on the left.
+//    Arms (Elbo -> Arm -> Arm -> Wrist)
+//        Elbo X : swing fore (+) / aft (-) — OPPOSITE signs give antiphase
+//        Elbo Z : lower (+) / raise (-) on the right, mirrored on the left
+//        Armw    Z : flexion is -Z on the right, +Z on the left
 // =============================================================================
 import * as THREE from 'three';
 import { ANIM, PHYSICS } from './config.js';
@@ -39,37 +44,44 @@ import { ANIM, PHYSICS } from './config.js';
 //  Pose library — the "art" layer. Edit freely.
 // -----------------------------------------------------------------------------
 export const POSES = {
-  // Standing: arms out, knees soft, hunched down a little.
+  // Standing: arms hanging down and bent at the Armw, knees softly bent.
   idle: {
-    Lower_Body: [0.10, 0, 0],
-    Upper_Body: [0.18, 0, 0],
+    Lower_Body: [0, 0, 0],
+    Upper_Body: [0.0, 0, 0],
     Head: [-0.14, 0, 0],
 
-    Right_Shoulder: [0, 0, 0.14],
-    Right_Elbo: [0, 0, 0.20],
-    Left_Shoulder: [0, 0, -0.14],
-    Left_Elbo: [0, 0, -0.20],
+    Right_Elbo: [0, 0, 0.8],   // +Z drops the right arm out of the T-pose
+    Right_Arm: [0, 0, 0.62],      // -Z folds the right forearm up
+    Left_Elbo: [0, 0, -0.8],
+    Left_Arm: [0, 0, -0.62],
 
-    Right_Knee: [0.10, 0, 0],
-    Left_Knee: [0.10, 0, 0],
+    Right_Knee: [0, 0, 0.07],       // a little stance bend, no splay
+    Right_Leg: [0, 0, -0.14],
+    Left_Knee: [0, 0, -0.07],
+    Left_Leg: [0, 0, 0.14],
   },
 
-  // Sprinting: everything rooted at the hips — a deep forward lean, low squat
-  // centre of gravity, and arms hauled up and out for the frantic scuttle.
+  // Sprinting: rooted at the hips — a deep forward lean and a low centre of
+  // gravity, with the arms carried lower and folded rather than flung skyward.
   run: {
-    Lower_Body: [0.34, 0, 0],     // the lean starts here, at the hips
+    Lower_Body: [0.14, 0, 0],     // the lean starts here, at the hips
     Upper_Body: [0.20, 0, 0],
-    Head: [-0.46, 0, 0],          // ...but he still looks where he is going
+    Head: [-0.26, 0, 0],          // ...but he still looks where he is going
 
-    Right_Shoulder: [0, 0, -0.38],  // arms up and wide
-    Right_Arm: [0, 0, -0.30],
-    Right_Elbo: [-0.45, 0, 0],      // elbows cocked, not folded to his chest
-    Left_Shoulder: [0, 0, 0.38],
-    Left_Arm: [0, 0, 0.30],
-    Left_Elbo: [-0.45, 0, 0],
+    Right_Elbo: [0, 0, 0.20],   // carried at chest height, not overhead
+    Right_Arm: [0, 0, -0.18],   // Armws folded, but not up under his chin
+    Left_Elbo: [0, 0, -0.20],
+    Left_Arm: [0, 0, 0.18],
 
-    Right_Knee: [0.16, 0, 0],       // squat, knees driving out
-    Left_Knee: [0.16, 0, 0],
+    // Pigeon-toed, the way he runs in SM64. His bind pose has the feet splayed
+    // ~45 degrees OUTWARD, so turning them in takes real rotation: most of it
+    // as an internal twist of the whole leg (Y on the thigh, which is almost
+    // pure yaw), and the rest at the ankle. Doing it all at the ankle would
+    // need ~100 degrees and would visibly wring the foot off the leg.
+    Right_Knee: [0, 0, 0], 
+    Right_Foot: [0, 0, 0.5],
+    Left_Knee: [0, 0, 0],
+    Left_Foot: [0, 0, -0.5],
   },
 
   // Digging his heels in through a hard direction change.
@@ -78,10 +90,10 @@ export const POSES = {
     Upper_Body: [-0.10, 0, 0],
     Head: [0.10, 0, 0],
 
-    Right_Shoulder: [0, 0, -0.70],  // arms flung wide for balance
-    Right_Elbo: [-0.30, 0, 0],
-    Left_Shoulder: [0, 0, 0.70],
-    Left_Elbo: [-0.30, 0, 0],
+    Right_Elbo: [0, 0, -0.70],  // arms flung wide for balance
+    Right_Arm: [-0.30, 0, 0],
+    Left_Elbo: [0, 0, 0.70],
+    Left_Arm: [-0.30, 0, 0],
 
     Right_Knee: [0, 0, -0.35],      // front foot planted, back leg trailing
     Right_Leg: [0, 0, 0.55],
@@ -96,10 +108,10 @@ export const POSES = {
     Upper_Body: [-0.52, 0, 0],
     Head: [-0.80, 0, 0],
 
-    Right_Shoulder: [0, 0, -0.28],
-    Right_Elbo: [0, 0, -0.15],
-    Left_Shoulder: [0, 0, 0.28],
-    Left_Elbo: [0, 0, 0.15],
+    Right_Elbo: [0, 0, -0.28],
+    Right_Arm: [0, 0, 0],
+    Left_Elbo: [0, 0, 0.28],
+    Left_Arm: [0, 0, 0],
 
     Right_Knee: [0, 0, -0.55],
     Right_Leg: [0, 0, -0.70],
@@ -215,16 +227,6 @@ export class Animator {
     const skidWant = clamp((Math.abs(this.turnRate) / ANIM.skidTurnRef - 0.35), 0, 1) * ratio;
     this.skid = Math.max(skidWant, this.skid - dt / ANIM.skidDecay);
     this.skid = clamp(this.skid, 0, 1);
-
-    // Stopping hard triggers a brief balance wobble as his weight catches up.
-    const decel = (this.prevSpeed - speed) / dt;
-    if (player.grounded && decel > ANIM.wobbleDecel && speed < ANIM.wobbleSpeed) {
-      this.wobble = 1;
-      this.wobbleT = 0;
-    }
-    this.prevSpeed = speed;
-    this.wobble = Math.max(0, this.wobble - dt / ANIM.wobbleDecay);
-    this.wobbleT += dt;
   }
 
   // Additive, un-smoothed per-bone motion.
@@ -242,17 +244,26 @@ export class Animator {
     if (ratio > 0.01 && !airborne) {
       const legAmp = ANIM.legSwing * ratio;
       const armAmp = ANIM.armSwing * ratio;
-      // shin lags the thigh, which is what makes the knee flick through
+      // The knee flexes only while its own leg is swinging through, tucking
+      // the foot up to clear the ground; it is near straight at footstrike and
+      // through stance. Flexion is -Z on the right shin and +Z on the left, so
+      // each leg gets its own half-wave with its own sign.
       const shin = Math.sin(p - ANIM.shinLag);
+      const flexR = ANIM.shinSwing * ratio * Math.max(0, shin);
+      const flexL = ANIM.shinSwing * ratio * Math.max(0, -shin);
+      // Armws fold a little tighter as each arm drives forward
+      const bendR = ANIM.armBend * ratio * (0.5 - 0.5 * sinP);
+      const bendL = ANIM.armBend * ratio * (0.5 + 0.5 * sinP);
       switch (name) {
         case 'Right_Knee': a.z += legAmp * sinP; break;
         case 'Left_Knee':  a.z += legAmp * sinP; break;
-        case 'Right_Leg':  a.z += ANIM.shinSwing * ratio * Math.max(0, -shin); break;
-        case 'Left_Leg':   a.z += ANIM.shinSwing * ratio * Math.max(0, shin); break;
-        case 'Right_Shoulder': a.x += -armAmp * sinP; break;
-        case 'Left_Shoulder':  a.x += armAmp * sinP; break;
-        case 'Right_Elbo': a.x += -armAmp * 0.4 * sinP; break;
-        case 'Left_Elbo':  a.x += armAmp * 0.4 * sinP; break;
+        case 'Right_Leg':  a.z -= flexR; break;
+        case 'Left_Leg':   a.z += flexL; break;
+
+        case 'Right_Elbo': a.x += -armAmp * sinP + 0.4; break;
+        case 'Left_Elbo':  a.x += armAmp * sinP + 0.4; break;
+        case 'Right_Arm': a.z -= bendR; break;
+        case 'Left_Arm':  a.z += bendL; break;
         // the torso counter-rotates against the arms, twisting at the waist
         case 'Upper_Body': a.y += ANIM.torsoTwist * ratio * sinP;
                            a.x += ANIM.runBounce * ratio * Math.abs(cosP); break;
@@ -261,17 +272,20 @@ export class Animator {
     }
 
     // ---- idle bob --------------------------------------------------------
-    // Bending both knees raises his feet; the foot pinning below turns that
-    // into the body dipping down, which is the bob you actually see.
+    // A real squat, not a sideways splay: the thighs swing forward while the
+    // shins flex back under him, which lifts his feet — and the foot pinning
+    // below then drops his BODY by that much, which is the dip you see.
+    // Symmetric pose, so the two sides take opposite signs.
     const idleAmt = 1 - ratio;
     if (idleAmt > 0.01 && !airborne) {
-      const bob = Math.sin(this.time * ANIM.idleBobRate);
-      const amp = ANIM.idleBobAmp * idleAmt;
+      const bob = Math.sin(this.time * ANIM.idleBobRate) * 0.5 + 0.5 * 1.4;   // 0..1
+      const squat = ANIM.idleSquat * bob * idleAmt;
+      const shin = squat * ANIM.squatShinRatio;
       switch (name) {
-        case 'Right_Knee': a.x += amp * (bob * 0.5 + 0.5); break;
-        case 'Left_Knee':  a.x += amp * (bob * 0.5 + 0.5); break;
-        case 'Right_Leg':  a.x += amp * 0.6 * (bob * 0.5 + 0.5); break;
-        case 'Left_Leg':   a.x += amp * 0.6 * (bob * 0.5 + 0.5); break;
+        case 'Right_Knee': a.z += squat; break;
+        case 'Left_Knee':  a.z -= squat; break;
+        case 'Right_Leg':  a.z -= shin; break;
+        case 'Left_Leg':   a.z += shin; break;
         case 'Upper_Body': a.x += Math.sin(this.time * ANIM.idleBreathRate) * ANIM.idleBreathAmp * idleAmt; break;
         case 'Head': {
           // straight -> left -> straight -> right, forever
@@ -279,8 +293,8 @@ export class Animator {
           a.y += Math.sin(phase) * ANIM.idleLookAngle * idleAmt;
           break;
         }
-        case 'Right_Shoulder': a.z += bob * ANIM.idleArmSway * idleAmt; break;
-        case 'Left_Shoulder':  a.z += -bob * ANIM.idleArmSway * idleAmt; break;
+        case 'Right_Elbo': a.z += bob * ANIM.idleArmSway * idleAmt; break;
+        case 'Left_Elbo':  a.z += -bob * ANIM.idleArmSway * idleAmt; break;
       }
     }
 

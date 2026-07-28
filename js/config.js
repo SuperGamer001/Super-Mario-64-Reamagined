@@ -135,21 +135,25 @@ export const ANIM = {
   idleLookAngle: 0.6,    // radians the head turns to each side
   idleBreathRate: 1.6,   // breathing bob speed (rad/sec)
   idleBreathAmp: 0.035,  // breathing bob amount (radians)
-  idleBobRate: 2.3,      // knee-bend bob speed (rad/sec)
-  idleBobAmp: 0.30,      // knee-bend amount — the body dips, feet stay put
-  idleArmSway: 0.10,     // arms drift with the bob
+  idleBobRate: 2.0,      // squat bob speed (rad/sec)
+  idleSquat: 0.72,       // thigh swing of the idle squat — the body dips, feet stay put
+  squatShinRatio: 1.9,   // shin flexes this much harder than the thigh, so the
+                         // knee folds properly instead of the leg swinging out
+  idleArmSway: 0.08,     // arms drift with the bob
 
   // ---- run cycle -----------------------------------------------------------
   // Phase advances with DISTANCE travelled, so the feet never skate no matter
   // how his speed changes. Amplitudes scale with speed, giving the analog
   // tiptoe -> full sprint range.
-  strideScale: 2.1,      // radians of stride per unit travelled
-  legSwing: 0.85,        // thigh swing at full sprint (radians)
-  shinSwing: 0.95,       // extra knee flick on the trailing leg
-  shinLag: 1.15,         // how far the shin trails the thigh (radians)
-  armSwing: 0.95,        // arm pump at full sprint — wide and high
-  torsoTwist: 0.22,      // waist counter-rotation against the arms
-  runBounce: 0.10,       // vertical hip bounce per stride
+  strideScale: 1.45,     // radians of stride per unit travelled — governs how
+                         // fast the legs cycle for a given ground speed
+  legSwing: 0.78,        // thigh swing at full sprint (radians)
+  shinSwing: 1.35,       // knee flexion as the leg swings through
+  shinLag: 0.95,         // how far the knee tuck trails the thigh (radians)
+  armSwing: 0.62,        // arm pump at full sprint
+  armBend: 0.40,         // extra elbow fold through the forward part of a pump
+  torsoTwist: 0.20,      // waist counter-rotation against the arms
+  runBounce: 0.09,       // vertical hip bounce per stride
 
   // ---- turning / skidding --------------------------------------------------
   turnSmooth: 10,        // smoothing on the measured turn rate
@@ -173,6 +177,89 @@ export const ANIM = {
   // slightly under that keeps his chest raised off the floor.
   slidePitch: Math.PI * 0.46,
   slideLift: 0.30,       // raise him so his belly rests on the floor, not in it
+};
+
+export const AUDIO = {
+  // ---- bus levels ----------------------------------------------------------
+  // The music file is mastered a good deal quieter than the sound effects
+  // (measured: music peaks at 0.52 and averages 0.092 while every SFX is
+  // normalised to peak ~1.0 and averages 0.23-0.41), so the music bus is
+  // pushed up and the SFX bus pulled down to meet in the middle.
+  masterVolume: 1.0,
+  musicVolume: 0.75,
+  sfxVolume: 0.8,
+
+  // ---- per-sound settings --------------------------------------------------
+  // Each entry describes one kind of sound:
+  //   volume        gain applied to that sound
+  //   pitch         playback-rate multiplier. <1 is deeper and slower, >1
+  //                 higher and faster — a tape-style shift, the way the N64
+  //                 pitched its samples.
+  //   pitchVariance +/- random spread on pitch, so repeats are not identical
+  //   filter        'none' | 'wonky' | 'record' | 'jet'  (see FILTERS)
+  //   follows       true = travels with Mario, false = stays where it happened
+  //   height        emission point up his body, as a fraction of his height
+  //
+  // The volumes are set so that, at the usual camera distance, each sits at a
+  // deliberate level against the music rather than burying it:
+  //   voice ~ +3 dB    landing ~ +1 dB    footstep ~ -3 dB
+  music: {
+    pitch: 1.0,
+    filter: 'none',
+  },
+  voice: {
+    volume: 0.44,
+    pitch: 0.88,          // he was a touch squeaky at 1.0
+    pitchVariance: 0.03,
+    filter: 'none',
+    follows: true,        // comes out of his mouth, so it moves with him
+    height: 0.85,         // head
+  },
+  step: {
+    volume: 0.27,
+    pitch: 1.0,
+    pitchVariance: 0.10,  // stops a run sounding like a machine gun
+    filter: 'none',
+    follows: false,       // belongs to the ground it happened on
+    height: 0.05,         // feet
+  },
+  land: {
+    volume: 0.37,
+    pitch: 0.95,
+    pitchVariance: 0.05,
+    filter: 'none',
+    follows: false,
+    height: 0.25,         // body
+  },
+
+  // 3D falloff. The camera (and so the listener) orbits a few units from
+  // Mario, so refDistance is set past that — his own sounds stay up front
+  // instead of fading just because you zoomed out a little.
+  refDistance: 8,
+  maxDistance: 120,
+  rolloff: 0.8,
+
+  // ---- footsteps -----------------------------------------------------------
+  // A step fires when a foot that had lifted comes back down, read from the
+  // actual foot bones rather than a fixed beat — so it stays in sync with
+  // whatever the run animation is doing.
+  //
+  // The trigger heights are FRACTIONS of his recent peak foot lift, not fixed
+  // distances: measured lift runs from ~0.017 units at a slow walk to ~0.23
+  // at a sprint, so a fixed threshold would only ever work in one speed band.
+  stepArmFraction: 0.50,   // foot must reach this fraction of peak lift...
+  stepContactFraction: 0.15, // ...then fall back to this to count as a step
+  stepLiftDecay: 0.45,     // seconds for the tracked peak lift to fade
+  stepMinLift: 0.006,      // absolute floor, so noise can never trigger a step
+  // Below this the current run animation barely alternates his feet, so there
+  // is no real footfall to sound. With digital WASD he only passes through
+  // this band for a fraction of a second while accelerating.
+  stepMinSpeed: 3.0,
+  stepMinInterval: 0.09,   // debounce, seconds
+                           // (pitch jitter now lives in AUDIO.step.pitchVariance)
+
+  // ---- landing -------------------------------------------------------------
+  landMinImpact: 2.5,     // min downward speed to make a noise on touchdown
 };
 
 export const MARIO = {

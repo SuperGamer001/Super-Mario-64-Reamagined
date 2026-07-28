@@ -13,7 +13,9 @@ import { Input } from './input.js';
 import { CameraRig } from './camera.js';
 import { Player } from './player.js';
 import { Animator } from './animation.js';
-import { AudioEngine, FILTERS } from './audio.js';
+import { AudioEngine } from './audio.js';
+import { SoundDirector } from './sfx.js';
+import { AUDIO } from './config.js';
 
 const app = document.getElementById('app');
 const loading = document.getElementById('loading');
@@ -76,12 +78,22 @@ async function boot() {
   rig.update(0, { mouseDX: 0, mouseDY: 0, wheelDelta: 0 }, player.pos);
 
   // --- audio ---------------------------------------------------------------
-  const audio = new AudioEngine({ musicVolume: 0.55 });
+  const audio = new AudioEngine({
+    masterVolume: AUDIO.masterVolume,
+    musicVolume: AUDIO.musicVolume,
+    sfxVolume: AUDIO.sfxVolume,
+  });
   audio.updateListener(camera);
-  // The 5MB track decodes in the background — booting the game must not wait
-  // on it, and the context stays suspended until the click below anyway.
+  const sfx = new SoundDirector(audio, mario);
+  // Mario's own sounds are small and load fast; the 5MB track decodes in the
+  // background. Booting the game must not wait on either, and the context
+  // stays suspended until the click below anyway.
+  sfx.load().catch((err) => console.warn('sfx failed to load:', err));
   audio.load('bobomb', '/assets/audio/music/Bob-omb Battlefield.mp3')
-    .then(() => audio.playMusic('bobomb', { filter: FILTERS.NONE }))
+    .then(() => audio.playMusic('bobomb', {
+      filter: AUDIO.music.filter,
+      pitch: AUDIO.music.pitch,
+    }))
     .catch((err) => console.warn('music failed to load:', err));
 
   // --- pointer lock --------------------------------------------------------
@@ -94,7 +106,7 @@ async function boot() {
   });
 
   loading.classList.add('hidden');
-  window.__wonderWorld = { scene, camera, renderer, world, mario, player, rig, animator, audio, THREE };
+  window.__wonderWorld = { scene, camera, renderer, world, mario, player, rig, animator, audio, sfx, THREE };
 
   let last = performance.now();
   function frame(now) {
@@ -104,8 +116,11 @@ async function boot() {
     player.update(dt, input, rig.yaw);
     player.applyTo(mario, dt);
     animator.update(dt, player);
+    // after the animator: footstep detection reads the posed foot bones
+    sfx.update(dt, player);
     rig.update(dt, input, player.pos);
-    audio.updateListener(camera);   // 3D voices pan relative to the camera
+    // mic to the camera, and drag any following voices along with Mario
+    audio.update(dt, camera);
 
     hudState.textContent = player.state;
     hudSub.textContent =

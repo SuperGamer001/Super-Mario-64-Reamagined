@@ -207,10 +207,36 @@ class Voice {
     this.panner = panner;
     this.bus = bus;
     this.stopped = false;
+    this.target = null;      // when set, this voice tracks a moving object
+    this.targetOffsetY = 0;
     source.onended = () => this.dispose();
   }
 
   get is3D() { return !!this.panner; }
+  get isFollowing() { return !!this.target; }
+
+  // Attach this voice to a moving object, so it travels with it — a character
+  // voice line should follow its speaker, whereas a footstep or an impact
+  // belongs to the spot it happened at and must stay there.
+  //
+  // `target` is anything with a `matrixWorld` (a THREE.Object3D); reading the
+  // matrix directly keeps this file free of a renderer dependency.
+  follow(target, offsetY = 0) {
+    if (!this.panner) return this;   // background voices have nowhere to move
+    this.target = target;
+    this.targetOffsetY = offsetY;
+    this.engine._following.add(this);
+    this.syncToTarget();
+    return this;
+  }
+
+  syncToTarget() {
+    const t = this.target;
+    if (!t) return;
+    if (t.updateWorldMatrix) t.updateWorldMatrix(true, false);
+    const e = t.matrixWorld.elements;
+    this.setPosition(e[12], e[13] + this.targetOffsetY, e[14]);
+  }
 
   setVolume(v, ramp = 0.02) {
     const t = this.engine.ctx.currentTime;
@@ -222,10 +248,11 @@ class Voice {
   setPosition(x, y, z) {
     if (!this.panner) return this;
     if (this.panner.positionX) {
-      const t = this.engine.ctx.currentTime;
-      this.panner.positionX.setValueAtTime(x, t);
-      this.panner.positionY.setValueAtTime(y, t);
-      this.panner.positionZ.setValueAtTime(z, t);
+      // Assigned rather than scheduled: this runs every frame for followers,
+      // so it must take effect now and must not pile up automation events.
+      this.panner.positionX.value = x;
+      this.panner.positionY.value = y;
+      this.panner.positionZ.value = z;
     } else {
       this.panner.setPosition(x, y, z);
     }
@@ -249,6 +276,7 @@ class Voice {
     try { this.chain.dispose(); } catch { /* ignore */ }
     try { this.source.disconnect(); } catch { /* ignore */ }
     this.engine._voices.delete(this);
+    this.engine._following.delete(this);
   }
 }
 
@@ -274,6 +302,7 @@ export class AudioEngine {
 
     this.buffers = new Map();
     this._voices = new Set();
+    this._following = new Set();   // voices that track a moving object
     this._noise = makeCrackleBuffer(this.ctx, 2.5, FILTER_SETTINGS.record.crackleDensity);
 
     // Browsers start the context suspended until a real user gesture.
@@ -316,19 +345,27 @@ export class AudioEngine {
     return Promise.all(Object.entries(map).map(([n, u]) => this.load(n, u)));
   }
 
+  isLoaded(name) { return this.buffers.has(name); }
+
   // Play a loaded buffer.
   //   filter   — one of FILTERS
   //   bus      — BUS.SFX (default) or BUS.MUSIC
   //   position — [x,y,z] to make it a 3D voice; omit for background
-  //   loop, volume, rate, refDistance, maxDistance, rolloff
+  //   volume   — gain for this voice
+  //   pitch    — playback-rate multiplier; <1 is deeper and slower. This is a
+  //              tape-style shift (pitch and speed move together), which is
+  //              how the N64 pitched its samples. `rate` is accepted as an
+  //              alias since that is the Web Audio spelling.
+  //   loop, follow, followOffsetY, refDistance, maxDistance, rolloff
   play(name, opts = {}) {
     const buffer = this.buffers.get(name);
     if (!buffer) throw new Error(`audio: "${name}" is not loaded`);
 
     const {
       filter = FILTERS.NONE, bus = BUS.SFX, position = null,
-      loop = false, volume = 1, rate = 1,
+      loop = false, volume = 1, pitch = 1, rate = pitch,
       refDistance = 4, maxDistance = 90, rolloff = 1.1,
+      follow = null, followOffsetY = 0,
     } = opts;
 
     const ctx = this.ctx;
@@ -345,7 +382,7 @@ export class AudioEngine {
     chain.output.connect(gain);
 
     let panner = null;
-    if (position) {
+    if (position || follow) {
       panner = ctx.createPanner();
       panner.panningModel = 'HRTF';
       panner.distanceModel = 'inverse';
@@ -360,15 +397,21 @@ export class AudioEngine {
 
     const voice = new Voice(this, source, chain, gain, panner, bus);
     if (position) voice.setPosition(position[0], position[1], position[2]);
+    if (follow) voice.follow(follow, followOffsetY);
     this._voices.add(voice);
     source.start();
     return voice;
   }
 
-  // Convenience: a 3D one-shot at a world position.
+  // Convenience: a 3D one-shot that stays at the world position it happened at.
   playAt(name, position, opts = {}) {
     const p = position.isVector3 ? [position.x, position.y, position.z] : position;
     return this.play(name, { ...opts, position: p, bus: BUS.SFX });
+  }
+
+  // Convenience: a 3D one-shot that travels with a moving object.
+  playFollowing(name, target, opts = {}) {
+    return this.play(name, { ...opts, follow: target, bus: BUS.SFX });
   }
 
   // Convenience: background music. Loops by default and never gets panned.
@@ -376,6 +419,13 @@ export class AudioEngine {
     if (this.music) this.music.stop(0.4);
     this.music = this.play(name, { loop: true, ...opts, bus: BUS.MUSIC, position: null });
     return this.music;
+  }
+
+  // Per-frame: move the mic to the camera and drag any following voices along
+  // with whatever they are attached to.
+  update(dt, camera) {
+    this.updateListener(camera);
+    for (const v of this._following) v.syncToTarget();
   }
 
   // Point the listener wherever the camera is looking.
@@ -388,16 +438,10 @@ export class AudioEngine {
     const ux = e[4], uy = e[5], uz = e[6];
 
     if (l.positionX) {
-      const t = this.ctx.currentTime;
-      l.positionX.setValueAtTime(p.x, t);
-      l.positionY.setValueAtTime(p.y, t);
-      l.positionZ.setValueAtTime(p.z, t);
-      l.forwardX.setValueAtTime(fx, t);
-      l.forwardY.setValueAtTime(fy, t);
-      l.forwardZ.setValueAtTime(fz, t);
-      l.upX.setValueAtTime(ux, t);
-      l.upY.setValueAtTime(uy, t);
-      l.upZ.setValueAtTime(uz, t);
+      // assigned, not scheduled — same reasoning as Voice.setPosition
+      l.positionX.value = p.x; l.positionY.value = p.y; l.positionZ.value = p.z;
+      l.forwardX.value = fx; l.forwardY.value = fy; l.forwardZ.value = fz;
+      l.upX.value = ux; l.upY.value = uy; l.upZ.value = uz;
     } else {
       l.setPosition(p.x, p.y, p.z);
       l.setOrientation(fx, fy, fz, ux, uy, uz);
