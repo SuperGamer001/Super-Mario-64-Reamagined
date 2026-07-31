@@ -14,14 +14,35 @@ import { CameraRig } from './camera.js';
 import { Player } from './player.js';
 import { Animator } from './animation.js';
 import { AudioEngine } from './audio.js';
-import { SoundDirector } from './sfx.js';
-import { AUDIO } from './config.js';
+import { SoundDirector, MUSIC } from './sfx.js';
+import { Pickups } from './pickups.js';
+import { StarShow } from './starshow.js';
+import { AUDIO, CAMERA } from './config.js';
 
 const app = document.getElementById('app');
 const loading = document.getElementById('loading');
 const overlay = document.getElementById('overlay');
+const hudDebug = document.getElementById('hud-debug');
 const hudState = document.getElementById('hud-state');
 const hudSub = document.getElementById('hud-sub');
+
+// The player's visible tally. Nothing collects any of these yet — this is the
+// counter the pickups will drive, kept in one place so they only have to write
+// to it. Values are pushed to the DOM only when they actually change.
+export const STATS = { lives: 4, coins: 0, stars: 0 };
+const hudFields = {
+  lives: document.getElementById('hud-lives'),
+  coins: document.getElementById('hud-coins'),
+  stars: document.getElementById('hud-stars'),
+};
+const hudShown = { lives: null, coins: null, stars: null };
+function refreshStats() {
+  for (const key in hudShown) {
+    if (hudShown[key] === STATS[key]) continue;
+    hudShown[key] = STATS[key];
+    hudFields[key].textContent = STATS[key];
+  }
+}
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -89,12 +110,24 @@ async function boot() {
   // background. Booting the game must not wait on either, and the context
   // stays suspended until the click below anyway.
   sfx.load().catch((err) => console.warn('sfx failed to load:', err));
-  audio.load('bobomb', '/assets/audio/music/Bob-omb Battlefield.mp3')
-    .then(() => audio.playMusic('bobomb', {
+  audio.load('music.course', MUSIC['music.course'])
+    .then(() => audio.playMusic('music.course', {
+      volume: AUDIO.music.volume,
       filter: AUDIO.music.filter,
       pitch: AUDIO.music.pitch,
     }))
     .catch((err) => console.warn('music failed to load:', err));
+  // The fanfare is small; it just needs to be decoded before the first Star.
+  audio.load('music.starFanfare', MUSIC['music.starFanfare'])
+    .catch((err) => console.warn('star fanfare failed to load:', err));
+
+  // --- collectables ---------------------------------------------------------
+  const pickups = new Pickups(scene, world.collision).scatter(world.bounds);
+  const starShow = new StarShow({
+    audio, player, stats: STATS,
+    card: document.getElementById('star-card'),
+    cardText: document.getElementById('star-card-text'),
+  });
 
   // --- pointer lock --------------------------------------------------------
   overlay.addEventListener('click', () => {
@@ -106,27 +139,77 @@ async function boot() {
   });
 
   loading.classList.add('hidden');
-  window.__wonderWorld = { scene, camera, renderer, world, mario, player, rig, animator, audio, sfx, THREE };
+  window.__wonderWorld = {
+    scene, camera, renderer, world, mario, player, rig, animator,
+    audio, sfx, pickups, starShow, stats: STATS, THREE,
+  };
 
+  let debugShown = false;   // F3
+  let clock = 0;            // total elapsed, for the pickups' spin and bob
+  let shotPhase = '';       // last dance phase the camera was aimed for
   let last = performance.now();
   function frame(now) {
     let dt = (now - last) / 1000; last = now;
     dt = Math.min(dt, 1 / 30);   // clamp hitches so physics stays stable
+    clock += dt;
 
     player.update(dt, input, rig.yaw);
     player.applyTo(mario, dt);
     animator.update(dt, player);
     // after the animator: footstep detection reads the posed foot bones
     sfx.update(dt, player);
+
+    // --- collectables -------------------------------------------------------
+    const got = pickups.update(dt, player, clock);
+    if (got) {
+      if (got.coins) {
+        STATS.coins += got.coins;
+        sfx.coin();
+      }
+      if (got.star) {
+        STATS.stars += 1;
+        sfx.star();
+        starShow.start();   // ducks the music, cues the fanfare, queues the dance
+      }
+    }
+    starShow.update(dt);
+
+    // --- the Star shot ------------------------------------------------------
+    // Setting yaw to his FACING puts the camera in front of him: the rig sits
+    // at target + dir*distance with dir = (sin yaw, _, cos yaw), and normal
+    // play has facing = yaw + PI (camera behind him), so matching the two
+    // swings it round to look him in the face.
+    //
+    // Re-aimed on each phase change: it turns while he spins, then pushes in
+    // the moment he drops onto the knee.
+    const phase = player.dancePhase;
+    if (phase !== shotPhase) {
+      if (phase === 'spin') rig.frame(player.facing, 1);
+      else if (phase === 'pose') rig.frame(player.facing, CAMERA.shotZoom);
+      else rig.release();
+      shotPhase = phase;
+    }
+
     rig.update(dt, input, player.pos);
     // mic to the camera, and drag any following voices along with Mario
     audio.update(dt, camera);
 
-    hudState.textContent = player.state;
-    hudSub.textContent =
-      `speed ${player.speed.toFixed(1)}   ` +
-      `grounded ${player.grounded ? 'yes' : 'no'}   ` +
-      `slope n.y ${player.groundNormal.y.toFixed(2)}`;
+    refreshStats();
+
+    // F3 toggles the state readout. Only formatted while it is up — building
+    // those strings every frame for a hidden element is pure waste.
+    if (input.debugPressed) {
+      debugShown = !debugShown;
+      hudDebug.classList.toggle('hidden', !debugShown);
+    }
+    if (debugShown) {
+      hudState.textContent = player.state;
+      hudSub.textContent =
+        `speed ${player.speed.toFixed(1)}   ` +
+        `grounded ${player.grounded ? 'yes' : 'no'}   ` +
+        `slope n.y ${player.groundNormal.y.toFixed(2)}   ` +
+        `jump ${player.jumpChain}   combo ${player.comboStep}`;
+    }
 
     input.endFrame();
     renderer.render(scene, camera);

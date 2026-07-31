@@ -452,5 +452,15 @@ export class AudioEngine {
   setMusicVolume(v) { this.musicBus.gain.value = v; }
   setSfxVolume(v) { this.sfxBus.gain.value = v; }
 
+  // Pull the course theme down under a cue, and later back up.
+  //
+  // This ramps the music VOICE, not the music bus, on purpose: the star fanfare
+  // is a musical cue and so plays on the music bus too, and ducking the bus
+  // would quietly duck the fanfare along with the thing it is supposed to be
+  // heard over. `ramp` is a time constant, so the level settles in about 3x it.
+  duckMusic(level, ramp = 0.25) {
+    if (this.music) this.music.setVolume(level, ramp);
+  }
+
   stopAll(fade = 0.05) { for (const v of this.voices) v.stop(fade); }
 }

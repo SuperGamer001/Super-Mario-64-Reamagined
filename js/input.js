@@ -12,6 +12,11 @@ export const KEYS = {
   left: ['KeyA', 'ArrowLeft'],
   right: ['KeyD', 'ArrowRight'],
   jump: ['Space'],
+  crouch: ['ShiftLeft', 'ShiftRight'],
+  // Mouse buttons are fed into the same key set as synthetic 'Mouse<n>' codes,
+  // so a binding can mix the two without anything downstream caring.
+  attack: ['KeyE', 'Mouse0'],
+  debug: ['F3'],
 };
 
 export class Input {
@@ -25,12 +30,25 @@ export class Input {
     this.locked = false;
 
     window.addEventListener('keydown', (e) => {
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+      // F3 is Firefox's quick-find; the arrows and Space scroll the page.
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'F3'].includes(e.code)) e.preventDefault();
       if (!e.repeat) this.pressedThisFrame.add(e.code);
       this.down.add(e.code);
     });
     window.addEventListener('keyup', (e) => this.down.delete(e.code));
     window.addEventListener('blur', () => this.down.clear());
+
+    // --- mouse buttons, as pseudo-keys ---------------------------------------
+    // Only once pointer-locked: the very click that ASKS for the lock arrives
+    // before the lock exists, and counting it would throw a punch every time
+    // you clicked back into the game.
+    document.addEventListener('mousedown', (e) => {
+      if (!this.locked) return;
+      const code = `Mouse${e.button}`;
+      if (!this.down.has(code)) this.pressedThisFrame.add(code);
+      this.down.add(code);
+    });
+    document.addEventListener('mouseup', (e) => this.down.delete(`Mouse${e.button}`));
 
     // --- vanilla pointer lock ------------------------------------------------
     document.addEventListener('pointerlockchange', () => {
@@ -61,6 +79,15 @@ export class Input {
 
   get jumpHeld() { return this.anyDown(KEYS.jump); }
   get jumpPressed() { return this.anyPressed(KEYS.jump); }
+
+  // Held vs pressed matters for the crouch: HELD is the stance, and the
+  // PRESS is what starts a ground pound in mid-air. Reading only the held
+  // state there would pound the instant he left the ground with Shift down.
+  get crouchHeld() { return this.anyDown(KEYS.crouch); }
+  get crouchPressed() { return this.anyPressed(KEYS.crouch); }
+
+  get attackPressed() { return this.anyPressed(KEYS.attack); }
+  get debugPressed() { return this.anyPressed(KEYS.debug); }
 
   // call at end of frame
   endFrame() {
